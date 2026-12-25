@@ -166,7 +166,9 @@ function drawPanel() {
   }));
   $('list').hidden = !items.length;
   $('list').replaceChildren(...items.map(i => {
-    const text = i.type === 'stay' ? `停留 ${span(i.to - i.from)}`
+    // Today's last stay may still be going on: say how far the data reaches.
+    const open = !isDemo && day === today() && i === items.at(-1);
+    const text = i.type === 'stay' ? (open ? `已停留 ${span(i.to - i.from)}，截至 ${clock(i.to)}` : `停留 ${span(i.to - i.from)}`)
       : i.type === 'move' ? `移动 ${length(i.distance).join(' ')}，${span(i.to - i.from)}` : `${span(i.to - i.from)}没有记录`;
     const button = el('button', { onclick: () => focusItem(i) },
       el('time', { textContent: clock(i.from) }), el('span', { className: 'rail' }), el('span', { className: 'what', textContent: text }));
