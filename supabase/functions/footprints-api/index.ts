@@ -1,0 +1,84 @@
+// Backend for the footprints page. Signs the owner in and reads location_points as that user, so
+// row level security decides what is visible. The project's API key stays here, not in the page.
+const BASE = Deno.env.get('SUPABASE_URL')!;
+const KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+const PAGE = 1000; // row cap of the Supabase API
+const cors = {
+  'Access-Control-Allow-Origin': '*', // safe: there are no cookies, every call carries its own token
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Max-Age': '86400',
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+});
+class Failure extends Error { constructor(public status: number, message: string) { super(message); } }
+
+async function token(grant: string, body: unknown) {
+  const res = await fetch(`${BASE}/auth/v1/token?grant_type=${grant}`, {
+    method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if ([400, 401, 403].includes(res.status)) throw new Failure(401, 'rejected');
+  if (res.status === 429) throw new Failure(429, 'too many attempts');
+  if (!res.ok) throw new Failure(502, 'auth unavailable');
+  const s = await res.json();
+  return { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at };
+}
+
+async function rows(auth: string, day: string, offset: number, limit: number, count: boolean) {
+  const from = Date.parse(`${day}T00:00:00+08:00`);
+  const q = new URLSearchParams({ select: 'ts,lat,lon,accuracy', order: 'ts,id', offset: `${offset}`, limit: `${limit}` });
+  q.append('ts', `gte.${new Date(from).toISOString()}`);
+  q.append('ts', `lt.${new Date(from + 86400000).toISOString()}`);
+  const res = await fetch(`${BASE}/rest/v1/location_points?${q}`, {
+    headers: { apikey: KEY, Authorization: auth, ...(count ? { Prefer: 'count=exact' } : {}) },
+  });
+  if (res.status === 401) throw new Failure(401, 'signed out');
+  if (!res.ok) { console.error(res.status, await res.text()); throw new Failure(502, 'database error'); }
+  const list = (await res.json()) as { ts: string; lat: number; lon: number; accuracy: number | null }[];
+  return {
+    total: Number(res.headers.get('content-range')?.split('/')[1]) || 0,
+    list: list.map(r => [Math.round(Date.parse(r.ts) / 1000), r.lat, r.lon, r.accuracy]),
+  };
+}
+
+const isDay = (v: unknown): v is string =>
+  typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+
+async function handle(req: Request) {
+  const body = await req.json().catch(() => { throw new Failure(400, 'bad json'); });
+  switch (body?.action) {
+    case 'login':
+      if (typeof body.email !== 'string' || typeof body.password !== 'string') throw new Failure(400, 'bad request');
+      return token('password', { email: body.email, password: body.password });
+    case 'refresh':
+      if (typeof body.refresh_token !== 'string') throw new Failure(400, 'bad request');
+      return token('refresh_token', { refresh_token: body.refresh_token });
+  }
+  const auth = req.headers.get('authorization') ?? '';
+  if (!/^Bearer \S+$/.test(auth)) throw new Failure(401, 'signed out');
+  if (body?.action === 'points' && isDay(body.day)) {
+    const first = await rows(auth, body.day, 0, PAGE, true);
+    const pages = [first.list];
+    const offsets: number[] = [];
+    for (let o = PAGE; o < first.total; o += PAGE) offsets.push(o);
+    while (offsets.length) {
+      pages.push(...await Promise.all(offsets.splice(0, 8).map(async o => (await rows(auth, body.day, o, PAGE, false)).list)));
+    }
+    return { points: pages.flat() };
+  }
+  if (body?.action === 'counts' && Array.isArray(body.days) && body.days.length <= 7 && body.days.every(isDay)) {
+    const totals = await Promise.all(body.days.map(async (d: string) => (await rows(auth, d, 0, 1, true)).total));
+    return { counts: totals };
+  }
+  throw new Failure(400, 'bad request');
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+  try { return json(await handle(req)); } catch (e) {
+    if (e instanceof Failure) return json({ error: e.message }, e.status);
+    console.error(e);
+    return json({ error: 'server error' }, 500);
+  }
+});
