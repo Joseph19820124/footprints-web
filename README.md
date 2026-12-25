@@ -1,6 +1,4 @@
-# trace-web · 足迹（浏览器版）
-
-在线地址：https://joseph19820124.github.io/trace-web/ 。macOS 版在单独的 repo `duet`。
+# 足迹（网页版）
 
 按北京时间的日期查看 iPhone（Overland）上报的轨迹：24 小时时间条、回放、停留与移动识别。
 
