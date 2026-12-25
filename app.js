@@ -1,9 +1,10 @@
-import { analyze, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
+import { analyze, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
 import demo from './demo.js';
 
 const API = 'https://vgvvvyelfojpopguvmcc.supabase.co/functions/v1/footprints-api';
 const STYLE = 'https://tiles.openfreemap.org/styles/';
 const STORE = 'footprints.session';
+const PHONES = 'footprints.phones';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -46,6 +47,10 @@ async function call(body) {
 // ---- State ----
 let isDemo = false, day = today(), track = null, time = 0, playing = 0, request = 0;
 const counts = new Map();
+// Phones seen so far and the one the person picked. `device` is the one on screen.
+let phones = { known: [], picked: null }, device = null, data = { devices: [], points: [] };
+try { phones = JSON.parse(localStorage.getItem(PHONES)) ?? phones; } catch { /* storage may be unavailable */ }
+function keepPhones() { try { localStorage.setItem(PHONES, JSON.stringify(phones)); } catch { /* same */ } }
 const clockTime = () => dayStart(day) + time;
 
 // ---- Map ----
@@ -198,6 +203,22 @@ function drawWeek() {
   }));
 }
 
+function drawDevices() {
+  $('devices').hidden = isDemo || phones.known.length < 2;
+  $('devices').replaceChildren(...phones.known.map(name => {
+    const button = el('button', { textContent: name || '未命名手机', onclick: () => {
+      stop();
+      phones.picked = device = name;
+      keepPhones();
+      drawDevices();
+      show(ofDevice(), { refit: true });
+    } });
+    button.ariaPressed = String(name === device);
+    return button;
+  }));
+}
+const ofDevice = () => { const i = data.devices.indexOf(device); return data.points.filter(p => p[4] === i); };
+
 // ---- Loading ----
 function show(rows, { refit }) {
   const atEnd = !track || track.end == null || clockTime() >= track.end;
@@ -208,17 +229,22 @@ function show(rows, { refit }) {
   if (refit) fit();
 }
 async function open(next, { quiet = false } = {}) {
-  if (!quiet) { stop(); day = next; track = null; $('message').textContent = '正在读取…'; drawPanel(); drawTrack(); }
+  if (!quiet) { stop(); day = next; track = null; data = { devices: [], points: [] }; $('message').textContent = '正在读取…'; drawPanel(); drawTrack(); }
   drawWeek();
   if (isDemo) return;
   const id = ++request;
   const week = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(next), i)).filter(d => d <= today());
   try {
-    const [{ points }, totals] = await Promise.all([call({ action: 'points', day: next }), call({ action: 'counts', days: week })]);
+    const [latest, totals] = await Promise.all([call({ action: 'points', day: next }), call({ action: 'counts', days: week })]);
     if (id !== request) return;
     week.forEach((d, i) => counts.set(d, totals.counts[i]));
     $('message').textContent = '';
-    show(points, { refit: !quiet });
+    data = latest;
+    const added = data.devices.filter(d => !phones.known.includes(d));
+    if (added.length) { phones.known.push(...added); keepPhones(); }
+    device = pickDevice(data.devices, data.points, quiet ? device : phones.picked);
+    drawDevices();
+    show(ofDevice(), { refit: !quiet });
     drawWeek();
   } catch (error) {
     if (id !== request) return;
@@ -257,6 +283,7 @@ function enter() {
   $('login').hidden = true;
   $('panel').hidden = false;
   $('badge').hidden = !isDemo;
+  drawDevices();
   $('exit').textContent = isDemo ? '登录' : '退出登录';
 }
 function showDemo() {
@@ -270,6 +297,10 @@ function leave(reason = '') {
   request++;
   keep(null);
   counts.clear();
+  phones = { known: [], picked: null };
+  device = null;
+  data = { devices: [], points: [] };
+  try { localStorage.removeItem(PHONES); } catch { /* same */ }
   isDemo = true;
   day = addDays(today(), -1);
   $('panel').hidden = true;

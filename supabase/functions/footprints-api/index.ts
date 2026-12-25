@@ -26,7 +26,7 @@ async function token(grant: string, body: unknown) {
 
 async function rows(auth: string, day: string, offset: number, limit: number, count: boolean) {
   const from = Date.parse(`${day}T00:00:00+08:00`);
-  const q = new URLSearchParams({ select: 'ts,lat,lon,accuracy', order: 'ts,id', offset: `${offset}`, limit: `${limit}` });
+  const q = new URLSearchParams({ select: 'ts,lat,lon,accuracy,device_id', order: 'ts,id', offset: `${offset}`, limit: `${limit}` });
   q.append('ts', `gte.${new Date(from).toISOString()}`);
   q.append('ts', `lt.${new Date(from + 86400000).toISOString()}`);
   const res = await fetch(`${BASE}/rest/v1/location_points?${q}`, {
@@ -34,10 +34,10 @@ async function rows(auth: string, day: string, offset: number, limit: number, co
   });
   if (res.status === 401) throw new Failure(401, 'signed out');
   if (!res.ok) { console.error(res.status, await res.text()); throw new Failure(502, 'database error'); }
-  const list = (await res.json()) as { ts: string; lat: number; lon: number; accuracy: number | null }[];
+  const list = (await res.json()) as { ts: string; lat: number; lon: number; accuracy: number | null; device_id: string }[];
   return {
     total: Number(res.headers.get('content-range')?.split('/')[1]) || 0,
-    list: list.map(r => [Math.round(Date.parse(r.ts) / 1000), r.lat, r.lon, r.accuracy]),
+    list: list.map(r => [Math.round(Date.parse(r.ts) / 1000), r.lat, r.lon, r.accuracy, r.device_id] as const),
   };
 }
 
@@ -64,7 +64,13 @@ async function handle(req: Request) {
     while (offsets.length) {
       pages.push(...await Promise.all(offsets.splice(0, 8).map(async o => (await rows(auth, body.day, o, PAGE, false)).list)));
     }
-    return { points: pages.flat() };
+    // Each point ends with an index into devices, which is shorter than repeating the name.
+    const devices: string[] = [];
+    const points = pages.flat().map(([t, lat, lon, accuracy, device]) => {
+      if (!devices.includes(device)) devices.push(device);
+      return [t, lat, lon, accuracy, devices.indexOf(device)];
+    });
+    return { devices, points };
   }
   if (body?.action === 'counts' && Array.isArray(body.days) && body.days.length <= 7 && body.days.every(isDay)) {
     const totals = await Promise.all(body.days.map(async (d: string) => (await rows(auth, d, 0, 1, true)).total));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
+import { analyze, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
 
 const T = dayStart('2026-12-25') + 9 * 3600;
 const at = (s, m, acc = 5) => [T + s, 31.23 + m / 111194.9, 121.47, acc];
@@ -56,4 +56,12 @@ test('Shanghai days, weeks and formats', () => {
   assert.equal(span(5400), '1 小时 30 分');
   assert.deepEqual(length(12345), ['12.3', '公里']);
   for (const h of [0, 5, 12.3, 24]) assert.match(colorAt(h), /^rgb\(\d+,\d+,\d+\)$/);
+});
+test('picks the phone to show', () => {
+  const pts = [[1, 0, 0, 5, 0], [2, 0, 0, 5, 1]];
+  assert.equal(pickDevice(['a', 'b'], pts, 'a'), 'a');
+  assert.equal(pickDevice(['a', 'b'], pts, 'old'), 'b');
+  assert.equal(pickDevice(['a', 'b'], pts, null), 'b');
+  assert.equal(pickDevice([], [], 'old'), 'old');
+  assert.equal(pickDevice([], [], null), null);
 });

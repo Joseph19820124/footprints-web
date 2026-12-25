@@ -80,6 +80,12 @@ export function analyze(rows) {
   };
 }
 
+// Which phone to show for a day: the preferred one if it has data, else the one heard from last.
+export function pickDevice(devices, points, preferred) {
+  if (!points.length || devices.includes(preferred)) return preferred ?? null;
+  return devices[points.at(-1)[4]];
+}
+
 export function positionAt(frames, t) {
   if (!frames.length) return null;
   let lo = 0, hi = frames.length - 1;

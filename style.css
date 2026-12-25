@@ -18,6 +18,10 @@ h1{font-size:20px;font-weight:700}
 .text:hover{color:var(--ink)}
 #exit{margin-left:auto;margin-right:-6px}
 
+#devices{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:8px 4px}
+#devices button{flex:none;min-height:44px;padding:0 16px;border-radius:22px;background:var(--fill);font-size:15px;color:var(--soft)}
+#devices button:hover{color:var(--ink)}
+#devices [aria-pressed=true]{background:var(--accent);color:var(--on-accent)!important;font-weight:600}
 nav{display:flex;align-items:center;gap:2px}
 nav strong{font-weight:600;font-size:15px;min-width:92px;text-align:center}
 .round{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
