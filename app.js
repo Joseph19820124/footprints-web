@@ -1,4 +1,4 @@
-import { analyze, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
+import { analyze, merge, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
 import demo from './demo.js';
 
 const API = 'https://vgvvvyelfojpopguvmcc.supabase.co/functions/v1/footprints-api';
@@ -228,6 +228,42 @@ function show(rows, { refit }) {
   drawTrack();
   if (refit) fit();
 }
+const CHECK_EVERY = 30000; // phones upload about every five minutes, so this adds little delay
+const RELOAD_EVERY = 15 * 60000;
+let loadedAt = 0, checking = false, following = today();
+function showFresh(failed = false) {
+  $('fresh').hidden = isDemo || day !== today();
+  $('fresh').classList.toggle('failed', failed);
+  $('fresh').textContent = failed ? '更新失败，正在重试' : '自动更新';
+}
+function receive(latest, quiet) {
+  data = latest;
+  const added = data.devices.filter(d => !phones.known.includes(d));
+  if (added.length) { phones.known.push(...added); keepPhones(); }
+  device = pickDevice(data.devices, data.points, quiet ? device : phones.picked);
+  counts.set(day, data.points.length);
+  drawDevices();
+  show(ofDevice(), { refit: !quiet });
+  drawWeek();
+}
+// Asks only for points stored since the last answer, which is usually an empty reply.
+async function check() {
+  if (!watching() || playing || checking) return;
+  if (day !== today()) { if (day === following) { following = today(); open(following); } return; } // midnight passed
+  following = day;
+  if (!data.last || Date.now() - loadedAt > RELOAD_EVERY) { open(day, { quiet: true }); return; }
+  checking = true;
+  const id = request;
+  try {
+    const extra = await call({ action: 'points', day, after: data.last });
+    if (id !== request) return;
+    if (extra.points.length && !playing) receive(merge(data, extra), true);
+    showFresh();
+  } catch (error) {
+    if (id !== request) return;
+    if (error instanceof SignedOut) leave('登录已失效，请重新登录'); else showFresh(true);
+  } finally { checking = false; }
+}
 async function open(next, { quiet = false } = {}) {
   if (!quiet) { stop(); day = next; track = null; data = { devices: [], points: [] }; $('message').textContent = '正在读取…'; drawPanel(); drawTrack(); }
   drawWeek();
@@ -239,22 +275,20 @@ async function open(next, { quiet = false } = {}) {
     if (id !== request) return;
     week.forEach((d, i) => counts.set(d, totals.counts[i]));
     $('message').textContent = '';
-    data = latest;
-    const added = data.devices.filter(d => !phones.known.includes(d));
-    if (added.length) { phones.known.push(...added); keepPhones(); }
-    device = pickDevice(data.devices, data.points, quiet ? device : phones.picked);
-    drawDevices();
-    show(ofDevice(), { refit: !quiet });
-    drawWeek();
+    loadedAt = Date.now();
+    receive(latest, quiet);
+    showFresh();
   } catch (error) {
     if (id !== request) return;
     if (error instanceof SignedOut) { leave('登录已失效，请重新登录'); return; }
+    if (quiet) { showFresh(true); return; }
+    $('fresh').hidden = true;
     $('message').textContent = `读取失败：${error.name === 'TypeError' || error.name === 'TimeoutError' ? '网络连接有问题' : error.message}`;
   }
 }
-const watching = () => !isDemo && session && !$('panel').hidden && day === today() && !document.hidden;
-setInterval(() => { if (watching() && !playing) open(day, { quiet: true }); }, 60000);
-document.addEventListener('visibilitychange', () => { if (watching() && !playing) open(day, { quiet: true }); });
+const watching = () => !isDemo && session && !$('panel').hidden && !document.hidden;
+setInterval(check, CHECK_EVERY);
+document.addEventListener('visibilitychange', check);
 
 // ---- Playback: every stay takes half a second, all moves together fourteen ----
 function stop() { cancelAnimationFrame(playing); playing = 0; $('play').classList.remove('playing'); $('play').ariaLabel = '播放这一天'; }
@@ -283,6 +317,7 @@ function enter() {
   $('login').hidden = true;
   $('panel').hidden = false;
   $('badge').hidden = !isDemo;
+  $('fresh').hidden = true;
   drawDevices();
   $('exit').textContent = isDemo ? '登录' : '退出登录';
 }

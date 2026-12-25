@@ -24,20 +24,21 @@ async function token(grant: string, body: unknown) {
   return { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at };
 }
 
-async function rows(auth: string, day: string, offset: number, limit: number, count: boolean) {
+async function rows(auth: string, day: string, offset: number, limit: number, count: boolean, after = 0) {
   const from = Date.parse(`${day}T00:00:00+08:00`);
-  const q = new URLSearchParams({ select: 'ts,lat,lon,accuracy,device_id', order: 'ts,id', offset: `${offset}`, limit: `${limit}` });
+  const q = new URLSearchParams({ select: 'id,ts,lat,lon,accuracy,device_id', order: 'ts,id', offset: `${offset}`, limit: `${limit}` });
   q.append('ts', `gte.${new Date(from).toISOString()}`);
   q.append('ts', `lt.${new Date(from + 86400000).toISOString()}`);
+  if (after) q.append('id', `gt.${after}`);
   const res = await fetch(`${BASE}/rest/v1/location_points?${q}`, {
     headers: { apikey: KEY, Authorization: auth, ...(count ? { Prefer: 'count=exact' } : {}) },
   });
   if (res.status === 401) throw new Failure(401, 'signed out');
   if (!res.ok) { console.error(res.status, await res.text()); throw new Failure(502, 'database error'); }
-  const list = (await res.json()) as { ts: string; lat: number; lon: number; accuracy: number | null; device_id: string }[];
+  const list = (await res.json()) as { id: number; ts: string; lat: number; lon: number; accuracy: number | null; device_id: string }[];
   return {
     total: Number(res.headers.get('content-range')?.split('/')[1]) || 0,
-    list: list.map(r => [Math.round(Date.parse(r.ts) / 1000), r.lat, r.lon, r.accuracy, r.device_id] as const),
+    list: list.map(r => [Math.round(Date.parse(r.ts) / 1000), r.lat, r.lon, r.accuracy, r.device_id, r.id] as const),
   };
 }
 
@@ -57,20 +58,24 @@ async function handle(req: Request) {
   const auth = req.headers.get('authorization') ?? '';
   if (!/^Bearer \S+$/.test(auth)) throw new Failure(401, 'signed out');
   if (body?.action === 'points' && isDay(body.day)) {
-    const first = await rows(auth, body.day, 0, PAGE, true);
+    // With `after`, only points stored since that id. Late uploads count as new, whatever their time.
+    const after = Number.isSafeInteger(body.after) && body.after > 0 ? body.after : 0;
+    const first = await rows(auth, body.day, 0, PAGE, true, after);
     const pages = [first.list];
     const offsets: number[] = [];
     for (let o = PAGE; o < first.total; o += PAGE) offsets.push(o);
     while (offsets.length) {
-      pages.push(...await Promise.all(offsets.splice(0, 8).map(async o => (await rows(auth, body.day, o, PAGE, false)).list)));
+      pages.push(...await Promise.all(offsets.splice(0, 8).map(async o => (await rows(auth, body.day, o, PAGE, false, after)).list)));
     }
     // Each point ends with an index into devices, which is shorter than repeating the name.
     const devices: string[] = [];
-    const points = pages.flat().map(([t, lat, lon, accuracy, device]) => {
+    let last = after;
+    const points = pages.flat().map(([t, lat, lon, accuracy, device, id]) => {
+      last = Math.max(last, id);
       if (!devices.includes(device)) devices.push(device);
       return [t, lat, lon, accuracy, devices.indexOf(device)];
     });
-    return { devices, points };
+    return { devices, points, last };
   }
   if (body?.action === 'counts' && Array.isArray(body.days) && body.days.length <= 7 && body.days.every(isDay)) {
     const totals = await Promise.all(body.days.map(async (d: string) => (await rows(auth, d, 0, 1, true)).total));

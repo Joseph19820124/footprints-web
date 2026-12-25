@@ -80,6 +80,14 @@ export function analyze(rows) {
   };
 }
 
+// Adds newly stored points to a day. They can be older than the ones already there.
+export function merge(data, extra) {
+  const devices = [...data.devices];
+  const index = extra.devices.map(d => { if (!devices.includes(d)) devices.push(d); return devices.indexOf(d); });
+  const points = [...data.points, ...extra.points.map(p => [...p.slice(0, 4), index[p[4]]])].sort((a, b) => a[0] - b[0]);
+  return { devices, points, last: extra.last };
+}
+
 // Which phone to show for a day: the preferred one if it has data, else the one heard from last.
 export function pickDevice(devices, points, preferred) {
   if (!points.length || devices.includes(preferred)) return preferred ?? null;

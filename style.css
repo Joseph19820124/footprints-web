@@ -14,6 +14,9 @@ button{padding:0;border:0;background:none;cursor:pointer}
 header{display:flex;align-items:center;gap:10px;padding-top:18px}
 h1{font-size:20px;font-weight:700}
 #badge{font-size:13px;padding:2px 10px;border-radius:99px;background:var(--fill);color:var(--soft)}
+#fresh{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--soft)}
+#fresh::before{content:"";width:8px;height:8px;border-radius:50%;background:#2f9e6e}
+#fresh.failed::before{background:var(--accent)}
 .text{min-height:44px;padding:0 6px;color:var(--soft);font-size:15px}
 .text:hover{color:var(--ink)}
 #exit{margin-left:auto;margin-right:-6px}

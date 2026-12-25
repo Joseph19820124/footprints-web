@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
+import { analyze, merge, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
 
 const T = dayStart('2026-12-25') + 9 * 3600;
 const at = (s, m, acc = 5) => [T + s, 31.23 + m / 111194.9, 121.47, acc];
@@ -64,4 +64,11 @@ test('picks the phone to show', () => {
   assert.equal(pickDevice(['a', 'b'], pts, null), 'b');
   assert.equal(pickDevice([], [], 'old'), 'old');
   assert.equal(pickDevice([], [], null), null);
+});
+test('merges late and new points by time', () => {
+  const day = { devices: ['a'], points: [[10, 0, 0, 5, 0], [30, 0, 0, 5, 0]], last: 2 };
+  const all = merge(day, { devices: ['b', 'a'], points: [[20, 0, 0, 5, 0], [40, 0, 0, 5, 1]], last: 4 });
+  assert.deepEqual(all.devices, ['a', 'b']);
+  assert.deepEqual(all.points.map(p => [p[0], p[4]]), [[10, 0], [20, 1], [30, 0], [40, 0]]);
+  assert.equal(all.last, 4);
 });

@@ -6,4 +6,5 @@
 - 纯静态文件，没有构建步骤。底图来自 OpenFreeMap（WGS-84，不需要转换坐标），地图库在 `vendor/`
 - 数据经 `supabase/functions/footprints-api` 读取，页面里没有任何 key；用「我的书房」的账号登录，RLS 只允许主人读取
 - 多台手机按 Overland 的 Device ID 分开显示，出现第二台后页面顶部才有切换按钮
+- 看今天时每 30 秒检查一次，只拉新存入的点；页面在后台时暂停
 - `demo.js` 是虚构的一天
