@@ -152,7 +152,7 @@ function drawPanel() {
   const items = track?.items ?? [];
   const stays = items.filter(i => i.type === 'stay');
   const moving = items.filter(i => i.type === 'move').reduce((s, i) => s + i.to - i.from, 0);
-  $('facts').textContent = !track ? '' : track.start == null ? '这一天没有位置记录'
+  $('facts').textContent = !track ? '' : track.start == null ? (track.count ? `有 ${track.count} 个记录，但定位精度太低（超过 100 米），请打开手机的“精确位置”` : '这一天没有位置记录')
     : [`${clock(track.start)} 至 ${clock(track.end)}`, stays.length && `停留 ${stays.length} 处`, moving && `移动 ${span(moving)}`].filter(Boolean).join('，');
   $('play').disabled = $('scrub').disabled = !track?.frames.length;
   $('bands').replaceChildren(...items.filter(i => i.type !== 'gap').map(i => {
