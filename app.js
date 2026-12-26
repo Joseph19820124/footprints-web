@@ -92,7 +92,20 @@ map.on('style.load', () => {
   mapReady = true;
   drawTrack();
 });
-dark.addEventListener('change', () => { mapReady = false; map.setStyle(STYLE + (dark.matches ? 'dark' : 'positron')); });
+// Load the whole new style: by default MapLibre patches the old one, which drops the track layers
+// without firing style.load. iOS flips the scheme back and forth in the background, hence the delay.
+let styledDark = dark.matches, restyle = 0;
+function loadStyle() {
+  styledDark = dark.matches;
+  mapReady = false;
+  map.setStyle(STYLE + (styledDark ? 'dark' : 'positron'), { diff: false });
+}
+dark.addEventListener('change', () => {
+  clearTimeout(restyle);
+  restyle = setTimeout(() => { if (dark.matches !== styledDark) loadStyle(); }, 300);
+});
+// Phones reclaim graphics memory from background pages, which also loses the track layers.
+map.on('webglcontextrestored', loadStyle);
 
 const hourOf = t => (t - dayStart(day)) / 3600;
 const xy = p => [p.lon, p.lat];
