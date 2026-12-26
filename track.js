@@ -88,10 +88,13 @@ export function merge(data, extra) {
   return { devices, points, last: extra.last };
 }
 
-// Which phone to show for a day: the preferred one if it has data, else the one heard from last.
-export function pickDevice(devices, points, preferred) {
-  if (!points.length || devices.includes(preferred)) return preferred ?? null;
-  return devices[points.at(-1)[4]];
+// How long ago something was, in words.
+export function ago(seconds, now) {
+  const m = Math.floor((now - seconds) / 60);
+  if (m < 1) return '刚刚';
+  if (m < 60) return `${m} 分钟前`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)} 小时前`;
+  return `${Math.floor(m / 1440)} 天前`;
 }
 
 export function positionAt(frames, t) {

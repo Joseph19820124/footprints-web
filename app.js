@@ -1,4 +1,4 @@
-import { analyze, merge, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
+import { analyze, merge, ago, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length, DAY } from './track.js';
 import demo from './demo.js';
 
 const API = 'https://vgvvvyelfojpopguvmcc.supabase.co/functions/v1/footprints-api';
@@ -47,10 +47,11 @@ async function call(body) {
 // ---- State ----
 let isDemo = false, day = today(), track = null, time = 0, playing = 0, request = 0;
 const counts = new Map();
-// Phones seen so far and the one the person picked. `device` is the one on screen.
-let phones = { known: [], picked: null }, device = null, data = { devices: [], points: [] };
-try { phones = JSON.parse(localStorage.getItem(PHONES)) ?? phones; } catch { /* storage may be unavailable */ }
-function keepPhones() { try { localStorage.setItem(PHONES, JSON.stringify(phones)); } catch { /* same */ } }
+// `device` is the one whose track is on screen. Hidden ones stay out of the overview in this browser.
+let hidden = [], device = null, data = { devices: [], points: [] };
+try { hidden = JSON.parse(localStorage.getItem(PHONES))?.hidden ?? []; } catch { /* storage may be unavailable */ }
+let view = 'track'; // or 'family', the overview of everyone
+function keepHidden() { try { localStorage.setItem(PHONES, JSON.stringify({ hidden })); } catch { /* same */ } }
 const clockTime = () => dayStart(day) + time;
 
 // ---- Map ----
@@ -218,21 +219,108 @@ function drawWeek() {
   }));
 }
 
-function drawDevices() {
-  $('devices').hidden = isDemo || phones.known.length < 2;
-  $('devices').replaceChildren(...phones.known.map(name => {
-    const button = el('button', { textContent: name || '未命名手机', onclick: () => {
-      stop();
-      phones.picked = device = name;
-      keepPhones();
-      drawDevices();
-      show(ofDevice(), { refit: true });
-    } });
-    button.ariaPressed = String(name === device);
-    return button;
-  }));
+// ---- Family overview ----
+const LATE = 30 * 60; // seconds without a report before someone is marked
+const FACES = ['#c9482a', '#1f8a70', '#2c6fbb', '#8c50c2', '#b8790f', '#c23d78', '#4a7a2b', '#5a5fc7'];
+let people = [], pins = [], managing = false;
+const nameOf = id => id || '未命名设备';
+const initial = id => [...nameOf(id)][0].toUpperCase();
+// Colours go by name order, so no two of the first eight devices share one.
+const faceOf = id => FACES[people.map(p => p.id).sort().indexOf(id) % FACES.length];
+
+function setView(next) {
+  view = next;
+  $('panel').dataset.view = next;
+  $('back').hidden = isDemo || next === 'family';
+  $('title').textContent = isDemo ? '足迹' : next === 'family' ? '家人' : nameOf(device);
+  $('panel').scrollTop = 0;
+  if (next !== 'family') { managing = false; dropPins(); }
 }
-const ofDevice = () => { const i = data.devices.indexOf(device); return data.points.filter(p => p[4] === i); };
+function dropPins() { for (const p of pins) { p.spot.remove(); p.label.remove(); } pins = []; }
+function openPerson(id) { device = id; counts.clear(); setView('track'); open(today()); }
+
+function drawFamily() {
+  const now = Date.now() / 1000;
+  const shown = people.filter(p => !hidden.includes(p.id));
+  $('people').replaceChildren(...(managing ? people : shown).map(p => {
+    const off = hidden.includes(p.id), late = now - p.seen > LATE;
+    const vague = !(p.accuracy >= 0 && p.accuracy <= 100);
+    const known = p.battery > 0 && p.battery <= 1, level = Math.round(p.battery * 100);
+    const button = el('button', { className: 'person', onclick: () => openPerson(p.id) },
+      el('span', { className: 'face', textContent: initial(p.id) }),
+      el('span', {}, el('strong', { textContent: nameOf(p.id) }),
+        el('small', { textContent: `${ago(p.seen, now)}更新${p.accuracy == null ? '，精度未知' : vague ? '，位置不准' : ''}` })),
+      el('span', { className: `power${known && level <= 20 ? ' low' : ''}`, textContent: known ? `电量 ${level}%` : '' }));
+    const li = el('li', { className: [late && 'late', off && 'off'].filter(Boolean).join(' ') }, button);
+    li.style.setProperty('--c', faceOf(p.id));
+    if (managing) li.append(el('button', { className: 'toggle', textContent: off ? '显示' : '隐藏', ariaLabel: `${off ? '显示' : '隐藏'}${nameOf(p.id)}`, onclick: () => {
+      hidden = off ? hidden.filter(h => h !== p.id) : [...hidden, p.id];
+      keepHidden();
+      drawFamily();
+    } }));
+    return li;
+  }));
+  $('manage').hidden = !people.length;
+  $('manage').textContent = managing ? '完成' : hidden.length ? `管理设备（已隐藏 ${people.length - shown.length} 台）` : '管理设备';
+  $('message').textContent = people.length ? '' : '还没有设备上报位置';
+  dropPins();
+  pins = shown.map(p => {
+    const label = el('div', { className: `pin${now - p.seen > LATE ? ' late' : ''}`, onclick: () => openPerson(p.id) },
+      el('b', { textContent: initial(p.id) }), nameOf(p.id));
+    const spot = el('div', { className: 'spot' });
+    for (const node of [label, spot]) node.style.setProperty('--c', faceOf(p.id));
+    // MapLibre owns the marker element's transform, so the label moves inside a wrapper.
+    return { label: new maplibregl.Marker({ element: el('div', {}, label), anchor: 'bottom', offset: [0, -12] }).setLngLat(xy(p)).addTo(map),
+      spot: new maplibregl.Marker({ element: spot }).setLngLat(xy(p)).addTo(map), node: label, at: xy(p) };
+  });
+  spreadPins();
+}
+// People at the same place would cover each other, so their labels are stacked.
+function spreadPins() {
+  const placed = [];
+  for (const pin of pins) {
+    const { x, y } = map.project(pin.at), w = pin.node.offsetWidth;
+    let top = y;
+    while (placed.some(b => Math.abs(b.x - x) < (b.w + w) / 2 + 4 && Math.abs(b.y - top) < 38)) top -= 38;
+    placed.push({ x, y: top, w });
+    pin.node.style.setProperty('--lift', `${top - y}px`);
+  }
+}
+map.on('zoom', spreadPins);
+
+async function openFamily({ quiet = false } = {}) {
+  if (!quiet) {
+    stop();
+    track = null;
+    data = { devices: [], points: [] };
+    setView('family');
+    drawPanel();
+    drawTrack();
+    drawFamily();
+    $('message').textContent = people.length ? '' : '正在读取…';
+  }
+  const id = ++request;
+  try {
+    const { devices } = await call({ action: 'latest' });
+    if (id !== request) return;
+    people = devices.sort((a, b) => b.seen - a.seen);
+    drawFamily();
+    showFresh();
+    if (!quiet) fitFamily();
+  } catch (error) {
+    if (id !== request) return;
+    if (error instanceof SignedOut) { leave('登录已失效，请重新登录'); return; }
+    showFresh(true);
+    if (!people.length) $('message').textContent = '读取失败，正在重试';
+  }
+}
+function fitFamily() {
+  if (!pins.length) return;
+  const box = new maplibregl.LngLatBounds();
+  for (const p of pins) box.extend(p.at);
+  const pad = padding();
+  map.fitBounds(box, { padding: { ...pad, top: pad.top + 60, left: pad.left + 40, right: pad.right + 40 }, maxZoom: 15, duration: calm.matches ? 0 : 900 });
+}
 
 // ---- Loading ----
 function show(rows, { refit }) {
@@ -247,30 +335,27 @@ const CHECK_EVERY = 30000; // phones upload about every five minutes, so this ad
 const RELOAD_EVERY = 15 * 60000;
 let loadedAt = 0, checking = false, following = today();
 function showFresh(failed = false) {
-  $('fresh').hidden = isDemo || day !== today();
+  $('fresh').hidden = isDemo || (view === 'track' && day !== today());
   $('fresh').classList.toggle('failed', failed);
   $('fresh').textContent = failed ? '更新失败，正在重试' : '自动更新';
 }
 function receive(latest, quiet) {
   data = latest;
-  const added = data.devices.filter(d => !phones.known.includes(d));
-  if (added.length) { phones.known.push(...added); keepPhones(); }
-  device = pickDevice(data.devices, data.points, quiet ? device : phones.picked);
   counts.set(day, data.points.length);
-  drawDevices();
-  show(ofDevice(), { refit: !quiet });
+  show(data.points, { refit: !quiet });
   drawWeek();
 }
 // Asks only for points stored since the last answer, which is usually an empty reply.
 async function check() {
   if (!watching() || playing || checking) return;
+  if (view === 'family') { openFamily({ quiet: true }); return; }
   if (day !== today()) { if (day === following) { following = today(); open(following); } return; } // midnight passed
   following = day;
   if (!data.last || Date.now() - loadedAt > RELOAD_EVERY) { open(day, { quiet: true }); return; }
   checking = true;
   const id = request;
   try {
-    const extra = await call({ action: 'points', day, after: data.last });
+    const extra = await call({ action: 'points', day, device, after: data.last });
     if (id !== request) return;
     if (extra.points.length && !playing) receive(merge(data, extra), true);
     showFresh();
@@ -286,7 +371,7 @@ async function open(next, { quiet = false } = {}) {
   const id = ++request;
   const week = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(next), i)).filter(d => d <= today());
   try {
-    const [latest, totals] = await Promise.all([call({ action: 'points', day: next }), call({ action: 'counts', days: week })]);
+    const [latest, totals] = await Promise.all([call({ action: 'points', day: next, device }), call({ action: 'counts', days: week, device })]);
     if (id !== request) return;
     week.forEach((d, i) => counts.set(d, totals.counts[i]));
     $('message').textContent = '';
@@ -333,7 +418,6 @@ function enter() {
   $('panel').hidden = false;
   $('badge').hidden = !isDemo;
   $('fresh').hidden = true;
-  drawDevices();
   $('exit').textContent = isDemo ? '登录' : '退出登录';
 }
 function showDemo() {
@@ -347,10 +431,10 @@ function leave(reason = '') {
   request++;
   keep(null);
   counts.clear();
-  phones = { known: [], picked: null };
   device = null;
   data = { devices: [], points: [] };
-  try { localStorage.removeItem(PHONES); } catch { /* same */ }
+  people = [];
+  setView('track');
   isDemo = true;
   day = addDays(today(), -1);
   $('panel').hidden = true;
@@ -367,14 +451,16 @@ $('login').onsubmit = async event => {
     $('password').value = '';
     isDemo = false;
     enter();
-    open(today());
+    openFamily();
   } catch (error) {
     $('loginError').textContent = error instanceof SignedOut ? '邮箱或密码不正确'
       : error.name === 'TypeError' || error.name === 'TimeoutError' ? '网络连接有问题，请重试' : error.message;
   }
   $('submit').disabled = false;
 };
-$('sample').onclick = () => { isDemo = true; enter(); showDemo(); };
+$('sample').onclick = () => { isDemo = true; setView('track'); enter(); showDemo(); };
+$('back').onclick = () => openFamily();
+$('manage').onclick = () => { managing = !managing; drawFamily(); };
 $('exit').onclick = () => leave();
 $('prev').onclick = () => open(addDays(day, -7));
 $('next').onclick = () => { const d = addDays(day, 7); open(d > today() ? today() : d); };
@@ -382,4 +468,4 @@ $('today').onclick = () => open(today());
 $('play').onclick = () => (playing ? stop() : play());
 $('scrub').oninput = event => { stop(); time = Number(event.target.value); drawTime(); };
 
-if (session) { enter(); open(today()); } else leave();
+if (session) { enter(); openFamily(); } else leave();

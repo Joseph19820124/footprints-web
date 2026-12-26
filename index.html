@@ -17,12 +17,16 @@
 
 <main id="panel" hidden>
   <header>
-    <h1>足迹</h1>
+    <button id="back" class="round" aria-label="返回家人" hidden><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+    <h1 id="title">足迹</h1>
     <span id="badge" hidden>示例数据</span>
     <span id="fresh" role="status" hidden></span>
     <button id="exit" class="text"></button>
   </header>
-  <div id="devices" role="group" aria-label="选择手机" hidden></div>
+  <section id="family">
+    <ul id="people"></ul>
+    <button id="manage" class="text"></button>
+  </section>
   <nav aria-label="选择日期">
     <button id="prev" class="round" aria-label="上一周"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
     <strong id="month"></strong>

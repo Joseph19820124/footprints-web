@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, merge, pickDevice, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
+import { analyze, merge, ago, positionAt, colorAt, dayStart, dayOf, addDays, mondayOf, clock, span, length } from '../track.js';
 
 const T = dayStart('2026-12-25') + 9 * 3600;
 const at = (s, m, acc = 5) => [T + s, 31.23 + m / 111194.9, 121.47, acc];
@@ -57,13 +57,9 @@ test('Shanghai days, weeks and formats', () => {
   assert.deepEqual(length(12345), ['12.3', '公里']);
   for (const h of [0, 5, 12.3, 24]) assert.match(colorAt(h), /^rgb\(\d+,\d+,\d+\)$/);
 });
-test('picks the phone to show', () => {
-  const pts = [[1, 0, 0, 5, 0], [2, 0, 0, 5, 1]];
-  assert.equal(pickDevice(['a', 'b'], pts, 'a'), 'a');
-  assert.equal(pickDevice(['a', 'b'], pts, 'old'), 'b');
-  assert.equal(pickDevice(['a', 'b'], pts, null), 'b');
-  assert.equal(pickDevice([], [], 'old'), 'old');
-  assert.equal(pickDevice([], [], null), null);
+test('says how long ago', () => {
+  assert.deepEqual([0, 59, 60, 3599, 3600, 86399, 86400 * 2].map(s => ago(1e6 - s, 1e6)),
+    ['刚刚', '刚刚', '1 分钟前', '59 分钟前', '1 小时前', '23 小时前', '2 天前']);
 });
 test('merges late and new points by time', () => {
   const day = { devices: ['a'], points: [[10, 0, 0, 5, 0], [30, 0, 0, 5, 0]], last: 2 };

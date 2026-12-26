@@ -21,10 +21,29 @@ h1{font-size:20px;font-weight:700}
 .text:hover{color:var(--ink)}
 #exit{margin-left:auto;margin-right:-6px}
 
-#devices{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:8px 4px}
-#devices button{flex:none;min-height:44px;padding:0 16px;border-radius:22px;background:var(--fill);font-size:15px;color:var(--soft)}
-#devices button:hover{color:var(--ink)}
-#devices [aria-pressed=true]{background:var(--accent);color:var(--on-accent)!important;font-weight:600}
+[data-view=family]>:not(header,#family,#message){display:none!important}
+[data-view=track]>#family{display:none}
+#back{margin:0 -4px 0 -14px}
+#title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#people{list-style:none;padding:8px 0 0}
+#people li{display:flex;align-items:center}
+#people li+li{border-top:1px solid var(--line)}
+#people .person{flex:1;display:grid;grid-template-columns:44px 1fr auto;column-gap:14px;align-items:center;min-height:72px;text-align:left}
+#people .face,.pin b{display:grid;place-items:center;border-radius:50%;background:var(--c);color:#fff;font-weight:700}
+#people .face{width:44px;height:44px;font-size:18px}
+#people strong{display:block;font-size:17px;line-height:1.35;overflow-wrap:anywhere}
+#people small{font-size:14px;color:var(--soft)}
+#people .late small{color:var(--accent);font-weight:600}
+#people .late .face{opacity:.45}
+#people .power{font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+#people .power.low{color:var(--accent);font-weight:700}
+#people .off{opacity:.45}
+#people .toggle{min-width:60px;text-align:right;min-height:44px;color:var(--accent);font-weight:600;font-size:15px}
+#manage{margin:4px 0 12px;padding:0}
+.pin{display:flex;align-items:center;gap:7px;padding:3px 11px 3px 3px;border-radius:99px;background:var(--paper);box-shadow:0 2px 12px #0005;font:600 14px/1.5 "PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;white-space:nowrap;cursor:pointer;translate:0 var(--lift,0)}
+.pin b{width:28px;height:28px;font-size:13px}
+.pin.late{color:var(--soft)}.pin.late b{opacity:.45}
+.spot{width:14px;height:14px;border-radius:50%;background:var(--c);border:3px solid #fff;box-shadow:0 1px 6px #0007}
 nav{display:flex;align-items:center;gap:2px}
 nav strong{font-weight:600;font-size:15px;min-width:92px;text-align:center}
 .round{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
