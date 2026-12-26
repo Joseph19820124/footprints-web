@@ -77,7 +77,8 @@ map.on('style.load', () => {
   }
   const width = k => ['interpolate', ['linear'], ['zoom'], 10, 3 * k, 14, 5.5 * k, 18, 10 * k];
   const round = { 'line-cap': 'round', 'line-join': 'round' };
-  map.addSource('steps', { type: 'geojson', data: collection([]) });
+  // Each step is only metres long. Without tolerance 0 the map drops them all when zoomed out.
+  map.addSource('steps', { type: 'geojson', data: collection([]), tolerance: 0 });
   map.addSource('lines', { type: 'geojson', data: collection([]) });
   map.addSource('stays', { type: 'geojson', data: collection([]) });
   map.addLayer({ id: 'casing', type: 'line', source: 'lines', layout: round,
